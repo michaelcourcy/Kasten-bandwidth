@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: test-bandwidth  
+spec: {}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: create-big-filesystem
+  namespace: test-bandwidth
+spec:
+  template:
+    metadata:
+      labels:
+        app: test-bandwidth
+    spec:
+      restartPolicy: Never
+      containers:
+      - command:
+        - sh
+        - -c
+        - |
+          cd /data
+          # create initial data 
+          for j in $(seq 1 25)
+          do 
+            for i in $(seq 1 200000); do dd if=/dev/urandom of=$i.v$j.bin bs=500K count=1; echo "created $i.v$j.bin"; done
+          done
+          echo "Data generation complete"
+        image: docker.io/alpine:latest
+        imagePullPolicy: IfNotPresent
+        name: test-bandwidth-container
+        resources:
+          requests:
+            cpu: 1
+            memory: 1Gi
+        volumeMounts:
+        - mountPath: /data
+          name: data      
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: big-pvc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: big-pvc
+  namespace: test-bandwidth
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 3000Gi
+  # storageClassName: ebs-sc
