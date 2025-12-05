@@ -4,11 +4,23 @@ Test bandwidth between your pod network and your kasten profile.
 
 # Why using kopia for this test 
 
-In order to be fully portable between different backup profile type we're going to use kopia. 
+The first reason is because kopia is our main datamover. But also kopia is portable between different backup profile and that will avoid us to use different tool for different protocol. 
 
 We show two example AWS S3 and Azure blob storage but you can adapt the job [following kopia documentation](https://kopia.io/docs/reference/command-line/common/#commands-to-manipulate-repository).
 
-# Step 1 create a big filesystem where deduplication is very unlikely 
+# Key points analysis
+
+One must distinguish the Kopia bandwidth and the network bandwidth. Kopia process deduplication compression and encryption and the kopia bandwidth will be always lower than the network bandwidth.
+
+Having a good bandwidth between the pod network and the target location profile is often the first limiting parameter but not the only one.
+
+- The storage : the performance of the storage will allow kopia to hash quickly the file. On a fresh clone using file lazy loading I could see the kopia bandwidth multiply by 30 !
+- Memory : will be very important for deduplication at rest. Therefore the number of files will have an impact because the more there is file the more we'll need memory to evaluate duplication. 
+- CPU : will be important for compression and encryption but is rarely the limiting factor. 
+
+Increasing the value of `paralel` ony make sense if the paramaters above are not already limiting the kopia bandwidth. Using a high paralel without validating the previous parameters may on the contrary have a worse effect.
+
+# Create a big filesystem where deduplication and compression will be limited
 
 ```
 kubectl create -f create-big-filesystem-job.yaml
@@ -24,7 +36,7 @@ And wait for the job to complete
 kubectl get job -n test-bandwidth
 ```
 
-# Using a connection from Azure to AWS 
+# Try a connection from Azure to AWS 
 
 The datamover will execute on Azure but will send the backup on a s3 AWS
 
@@ -45,7 +57,7 @@ kubectl create secret generic -n test-bandwidth s3-credentials \
   --from-literal=KOPIA_PASSWORD="$REPO_PASSWORD"
 ```
 
-Adapt this to your kasten version and create a job that will create the repository and first snapshot:
+Adapt this to your kasten version and create a job that will create the repository and a first snapshot:
 
 ```
 IMAGE=gcr.io/kasten-images/kanister-tools:7.5.10
@@ -251,9 +263,9 @@ The bandwidth started at **61 MB/s** but stabilized around **38-51 MB/s** for th
 Calculation: `(GB difference × 1024) / 600 seconds = MB/s`
 
 
-# Using a connection from Azure to Azure
+# Try a connection from Azure to Azure
 
-The datamover will execute on Azure and will send the backup to an Azure Storage Account
+The datamover will execute on Azure and will send the backup to an Azure Storage Account on a blob container
 
 But this time we use a private endpoint inside the AKS cluster and we set up parallel to 16 to see if it makes a real difference.
 
@@ -273,7 +285,7 @@ kubectl create secret generic -n test-bandwidth azure-credentials \
   --from-literal=KOPIA_PASSWORD="$REPO_PASSWORD"
 ```
 
-Adapt this to your kasten version and create a job that will create the repository and first snapshot:
+Adapt this to your kasten version and create a job that will create the repository and a first snapshot:
 
 ```
 IMAGE=gcr.io/kasten-images/kanister-tools:7.5.10
